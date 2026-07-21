@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+:root { color-scheme: dark; --bg: #07090d; --panel: #0d1118; --line: #202936; --muted: #8490a1; --accent: #24e39b; }
+* { border-color: var(--line); }
+body { margin: 0; background: var(--bg); color: #eef3f8; font-family: Arial, Helvetica, sans-serif; }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 75% -10%, rgba(36,227,155,.08), transparent 30%), radial-gradient(circle at 10% 50%, rgba(72,112,255,.05), transparent 25%); }
+button, input, select { font: inherit; }
+.panel { background: linear-gradient(145deg, rgba(16,21,29,.97), rgba(10,14,20,.97)); border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0,0,0,.18); }
+.grid-fade { background-image: linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px); background-size: 32px 32px; }
+.scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }.scrollbar::-webkit-scrollbar-thumb { background: #293342; border-radius: 99px; }

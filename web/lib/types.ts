@@ -1,0 +1,4 @@
+export type ArbitrageTx = { tx_hash: string; bot_contract: string; block_number: number; path: { tokens: string[]; pairs: string[] }; gross_profit_wei: string; l2_execution_fee_wei: string; l1_data_fee_wei: string; total_gas_cost_wei: string; net_profit_wei: string; profitable: boolean };
+export type BlockReport = { from_block: number; to_block: number; total_blocks_analyzed: number; total_transactions_scanned: number; generated_at_unix: number; transactions: ArbitrageTx[] };
+export type Bot = { address: string; classification: string; first_seen: number; last_seen: number; total_tx_count: number; contract_type: string; total_gas_wei: string; estimated_profit_wei: string; success_rate: number; transactions: string[] };
+export type LiveEvent = { type: "stream_status"; running: boolean } | { type: "block_analyzed"; block_number: number; transaction_count: number; bots_found: number; transactions: ArbitrageTx[] } | { type: "error"; message: string };

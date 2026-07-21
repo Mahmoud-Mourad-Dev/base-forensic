@@ -49,6 +49,8 @@ pub struct ArbitrageTx {
 pub struct BlockReport {
     pub from_block: u64,
     pub to_block: u64,
+    pub total_blocks_analyzed: u64,
+    pub total_transactions_scanned: u64,
     pub generated_at_unix: u64,
     pub transactions: Vec<ArbitrageTx>,
 }

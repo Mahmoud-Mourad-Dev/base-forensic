@@ -34,10 +34,17 @@ pub fn display(transactions: &[ArbitrageTx]) {
     println!("{table}");
 }
 
-pub fn create_report(from: u64, to: u64, transactions: Vec<ArbitrageTx>) -> BlockReport {
+pub fn create_report(
+    from: u64,
+    to: u64,
+    total_transactions_scanned: u64,
+    transactions: Vec<ArbitrageTx>,
+) -> BlockReport {
     BlockReport {
         from_block: from,
         to_block: to,
+        total_blocks_analyzed: to.saturating_sub(from).saturating_add(1),
+        total_transactions_scanned,
         generated_at_unix: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()

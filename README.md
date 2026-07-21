@@ -44,3 +44,25 @@ HTTP polling حتى تعمل مع مزودي RPC الذين لا يوفرون We
 
 التحليل محافظ عمدًا: التحويلات الأصلية ETH لا تنتج أحداث ERC-20، ولذلك لا تُخمّن الأداة ربحًا
 غير مثبت دون `debug_traceTransaction`.
+
+## واجهة الويب وAPI
+
+يشغّل خادم Axum واجهات REST وWebSocket على المنفذ `4000`، وتعمل واجهة Next.js على `3000`:
+
+```bash
+cp .env.example .env
+# ضع مفاتيح Alchemy / Infura / QuickNode / Chainstack داخل .env
+cargo run --bin server
+
+cd web
+npm install
+npm run dev
+```
+
+أهم المسارات: `GET/PUT /api/config/rpc`، و`POST /api/config/rpc/test`، و
+`POST /api/analyze`، و`GET /api/reports`، و`GET /api/bots`، و`GET /api/leaderboard`،
+و`POST /api/stream/start|stop`، إضافة إلى `WS /ws/blocks`.
+
+يدعم Alloy عناوين `http(s)://` و`ws(s)://`. يقرأ الخادم المزودين المسماة من
+`ALCHEMY_BASE_WSS` و`INFURA_BASE_WSS` و`QUICKNODE_BASE_WSS` و`CHAINSTACK_BASE_WSS`،
+ويعرضها في نافذة RPC دون إرسال المفاتيح الكاملة إلى المتصفح. ملف `.env` مستبعد من Git.

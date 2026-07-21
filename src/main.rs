@@ -1,18 +1,14 @@
-mod analyzer;
-mod calculator;
-mod fetcher;
-mod reporter;
-mod types;
-
 use std::{path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 
-use alloy_network::{AnyNetwork, TransactionResponse};
+use alloy_network::AnyNetwork;
 use alloy_primitives::Address;
 use alloy_provider::{Provider, ProviderBuilder};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use tokio::time::sleep;
 use tracing::{info, warn};
+
+use base_forensic::{fetcher, reporter, service};
 
 const BASE_WETH: &str = "0x4200000000000000000000000000000000000006";
 
@@ -129,36 +125,17 @@ async fn process_range(
 ) -> Result<()> {
     anyhow::ensure!(from <= to, "بداية النطاق أكبر من نهايته");
     info!(from, to, workers, "بدء جلب نطاق الكتل");
-    let mut results = Vec::new();
-    // دفعات صغيرة تمنع الاحتفاظ بكل إيصالات نطاق تاريخي ضخم في الذاكرة.
-    let batch_size = (workers as u64).saturating_mul(2).max(1);
-    let mut batch_from = from;
-    while batch_from <= to {
-        let batch_to = batch_from.saturating_add(batch_size - 1).min(to);
-        let blocks =
-            fetcher::fetch_range(Arc::clone(&provider), batch_from, batch_to, workers).await?;
-        for block in blocks {
-            for transaction in &block.transactions {
-                let Some(receipt) = block.receipts.get(&transaction.tx_hash()) else {
-                    continue;
-                };
-                if let Some(candidate) =
-                    analyzer::detect_route(transaction, receipt, block.number, weth)
-                {
-                    results.push(calculator::calculate(candidate, receipt));
-                }
-            }
-        }
-        if batch_to == to {
-            break;
-        }
-        batch_from = batch_to.saturating_add(1);
-    }
-    if results.is_empty() {
+    let analysis = service::analyze_range(provider, from, to, workers, weth).await?;
+    if analysis.transactions.is_empty() {
         warn!(from, to, "لم توجد مسارات مراجحة دورية مثبتة");
     }
-    reporter::display(&results);
-    let report = reporter::create_report(from, to, results);
+    reporter::display(&analysis.transactions);
+    let report = reporter::create_report(
+        from,
+        to,
+        analysis.total_transactions_scanned,
+        analysis.transactions,
+    );
     let path = reporter::export(&report, &reports_dir).await?;
     info!(path = %path.display(), "تم حفظ تقرير JSON");
     Ok(())

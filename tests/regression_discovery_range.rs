@@ -8,7 +8,7 @@ use base_forensic::{
         TraceProviderCapability,
     },
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 const FROM_BLOCK: u64 = 48_982_560;
 const TO_BLOCK: u64 = 48_982_759;
@@ -23,9 +23,15 @@ const REQUIRED_EXECUTORS: [&str; 5] = [
 
 fn fixture_transactions() -> Vec<ArbitrageTx> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("data")
-        .join("base-forensic.sqlite3");
-    let connection = Connection::open(path).expect("regression SQLite fixture");
+        .join("tests")
+        .join("fixtures")
+        .join("base-forensic-regression.sqlite3");
+    let fixture_uri = format!("file:{}?immutable=1", path.display());
+    let connection = Connection::open_with_flags(
+        fixture_uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .expect("immutable read-only regression SQLite fixture");
     let mut statement = connection
         .prepare(
             "SELECT record_json FROM transactions

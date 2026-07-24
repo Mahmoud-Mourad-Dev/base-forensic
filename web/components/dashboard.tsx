@@ -1,49 +1,888 @@
 "use client";
 
-import { Activity, Blocks, Bot as BotIcon, ChevronDown, CircleDollarSign, Download, ExternalLink, Fuel, Gauge, LayoutDashboard, Menu, Play, Radio, Search, Settings, ShieldCheck, Square, Users, WalletCards, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import {
+  Activity,
+  Bot as BotIcon,
+  Download,
+  ExternalLink,
+  Play,
+  Search,
+  Settings,
+  ShieldCheck,
+  Square,
+  X,
+} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { demoBots, demoReports } from "@/lib/demo";
-import type { Bot, BlockReport, LiveEvent } from "@/lib/types";
-import { cn, formatWei, shortHash } from "@/lib/utils";
+import { useLiveForensics } from "@/hooks/use-live-forensics";
+import type {
+  AnalysisMode,
+  ArbitrageTx,
+  Bot,
+  DiscoveryClassification,
+  ReverseEngineeringReport,
+} from "@/lib/types";
+import { REPORT_SCHEMA_VERSION } from "@/lib/types";
+import { shortHash } from "@/lib/utils";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Input } from "./ui/input";
-import { BotModal } from "./bot-modal";
-import { LeaderChart, PerformanceChart } from "./performance-chart";
 import { RpcModal } from "./rpc-modal";
 
-const nav = [[LayoutDashboard,"Overview"],[Radio,"Live monitor"],[BotIcon,"Bot registry"],[Activity,"Leaderboard"],[WalletCards,"Reports"]] as const;
-const typeColors: Record<string,string> = { Arbitrage:"text-emerald-300 bg-emerald-400/10 border-emerald-400/20", Sandwich:"text-amber-300 bg-amber-400/10 border-amber-400/20", "Flash Loan":"text-violet-300 bg-violet-400/10 border-violet-400/20", Liquidator:"text-sky-300 bg-sky-400/10 border-sky-400/20", MEV:"text-pink-300 bg-pink-400/10 border-pink-400/20" };
-const numberFormatter = new Intl.NumberFormat("en-US");
-const timeFormatter = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "UTC" });
-const formatNumber = (value: number) => numberFormatter.format(value);
-const formatTimestamp = (epoch: number) => timeFormatter.format(new Date(epoch * 1000));
+type Tab = "discovery" | "candidates" | "reverse";
 
-export function Dashboard(){
-  const [reports,setReports]=useState<BlockReport[]>(demoReports); const [bots,setBots]=useState<Bot[]>(demoBots); const [demo,setDemo]=useState(true); const [streaming,setStreaming]=useState(false); const [rpcOpen,setRpcOpen]=useState(false); const [selected,setSelected]=useState<Bot|null>(null); const [query,setQuery]=useState(""); const [sort,setSort]=useState("Profit"); const [mobile,setMobile]=useState(false); const [liveBlock,setLiveBlock]=useState(28492108); const [fromBlock,setFromBlock]=useState("28492100"); const [toBlock,setToBlock]=useState("28492108"); const [analyzing,setAnalyzing]=useState(false);
-  useEffect(()=>{Promise.all([api.reports(),api.bots()]).then(([r,b])=>{if(r.length){setReports(r);setDemo(false)} if(b.length)setBots(b)}).catch(()=>undefined); const wsBase=(process.env.NEXT_PUBLIC_WS_URL??`${location.protocol==="https:"?"wss":"ws"}://${location.hostname}:4000`); const socket=new WebSocket(`${wsBase}/ws/blocks`); socket.onmessage=(message)=>{const event=JSON.parse(message.data) as LiveEvent;if(event.type==="stream_status")setStreaming(event.running);if(event.type==="block_analyzed"){setLiveBlock(event.block_number);api.reports().then(setReports);api.bots().then(setBots)}}; return()=>socket.close()},[]);
-  const txs=reports.flatMap(r=>r.transactions); const metrics=useMemo(()=>({blocks:reports.reduce((s,r)=>s+r.total_blocks_analyzed,0),transactions:reports.reduce((s,r)=>s+r.total_transactions_scanned,0),bots:txs.length,gas:txs.reduce((s,t)=>s+Number(t.total_gas_cost_wei)/1e18,0)}),[reports,txs]);
-  const filtered=useMemo(()=>{const q=query.toLowerCase();const list=bots.filter(b=>b.address.toLowerCase().includes(q)||b.transactions.some(t=>t.toLowerCase().includes(q)));return [...list].sort((a,b)=>sort==="Gas"?Number(b.total_gas_wei)-Number(a.total_gas_wei):sort==="Activity"?b.total_tx_count-a.total_tx_count:sort==="Success"?b.success_rate-a.success_rate:Number(b.estimated_profit_wei)-Number(a.estimated_profit_wei))},[bots,query,sort]);
-  async function toggleStream(){try{const r=await api.stream(!streaming);setStreaming(r.running)}catch{setStreaming(v=>!v)}}
-  async function runAnalysis(){setAnalyzing(true);try{const report=await api.analyze(Number(fromBlock),Number(toBlock));setReports(r=>[...r,report]);setDemo(false);const latest=await api.bots();if(latest.length)setBots(latest)}finally{setAnalyzing(false)}}
-  function exportExcel(){const visible=new Set(filtered.map(b=>b.address.toLowerCase()));const rows=reports.flatMap(r=>r.transactions.filter(t=>visible.has(t.bot_contract.toLowerCase())).map(t=>({"Block Number":t.block_number,"Hash":t.tx_hash,"Bot Address":t.bot_contract,"Gas Price / Cost (wei)":t.total_gas_cost_wei,"Bot Type":"Arbitrage","Gross Profit (wei)":t.gross_profit_wei,"Net Profit (wei)":t.net_profit_wei,"Timestamp":new Date(r.generated_at_unix*1000).toISOString()})));const sheet=XLSX.utils.json_to_sheet(rows);const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,"Base MEV Report");XLSX.writeFile(book,`base-forensic-${Date.now()}.xlsx`)}
-  return <div className="grid-fade min-h-screen bg-[#07090d]">
-    <aside className={cn("fixed inset-y-0 left-0 z-40 w-60 border-r border-slate-800/80 bg-[#090c12]/95 p-4 backdrop-blur-xl transition-transform lg:translate-x-0",mobile?"translate-x-0":"-translate-x-full")}><div className="flex h-14 items-center gap-3 px-2"><div className="relative grid size-9 place-items-center rounded-xl bg-emerald-400 text-black"><ShieldCheck className="size-5"/><span className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-[#090c12] bg-blue-400"/></div><div><div className="font-bold tracking-tight">BASE FORENSIC</div><div className="text-[9px] font-semibold uppercase tracking-[.22em] text-emerald-400">On-chain intelligence</div></div><button onClick={()=>setMobile(false)} className="ml-auto lg:hidden"><X/></button></div><nav className="mt-7 space-y-1">{nav.map(([Icon,label],i)=><button key={label} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition",i===0?"bg-emerald-400/10 text-emerald-300":"text-slate-500 hover:bg-slate-900 hover:text-slate-200")}><Icon className="size-4"/>{label}{i===1&&<span className="ml-auto size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"/>}</button>)}</nav><div className="absolute bottom-4 left-4 right-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="mb-2 flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-600"><span>Indexer health</span><span className="text-emerald-400">99.99%</span></div><div className="h-1 overflow-hidden rounded-full bg-slate-800"><div className="h-full w-[92%] rounded-full bg-emerald-400"/></div><div className="mt-3 flex items-center justify-between font-mono text-[10px] text-slate-600"><span>Base mainnet</span><span>v0.2.0</span></div></div></aside>
-    <main className="lg:pl-60"><header className="sticky top-0 z-30 flex h-[70px] items-center border-b border-slate-800/80 bg-[#07090d]/85 px-4 backdrop-blur-xl sm:px-6"><button onClick={()=>setMobile(true)} className="mr-3 lg:hidden"><Menu/></button><div><h1 className="text-sm font-semibold sm:text-base">Network intelligence overview</h1><p className="hidden text-xs text-slate-600 sm:block">Real-time MEV telemetry across Base mainnet</p></div><div className="ml-auto flex items-center gap-2"><div className="hidden items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-400 md:flex"><span className={cn("size-1.5 rounded-full",streaming?"animate-pulse bg-emerald-400":"bg-slate-600")}/><span>{streaming?"LIVE":"PAUSED"}</span><span className="font-mono text-slate-600">#{formatNumber(liveBlock)}</span></div>{demo&&<Badge className="border-amber-500/20 bg-amber-400/10 text-amber-300">DEMO DATA</Badge>}<Button variant="outline" onClick={()=>setRpcOpen(true)}><Settings className="size-4"/><span className="hidden sm:inline">RPC</span></Button><Button onClick={toggleStream}>{streaming?<Square className="size-3.5"/>:<Play className="size-3.5"/>}{streaming?"Stop":"Go live"}</Button></div></header>
-      <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-6">
-        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[
-          [Blocks,"Blocks analyzed",formatNumber(metrics.blocks),"+1,284 today","text-blue-300","bg-blue-400/10"],
-          [Gauge,"Transactions scanned",formatNumber(metrics.transactions),"2,184 tx/min","text-violet-300","bg-violet-400/10"],
-          [BotIcon,"Bot transactions",formatNumber(metrics.bots),`${Math.max(bots.length,1)} unique entities`,"text-emerald-300","bg-emerald-400/10"],
-          [Fuel,"Total gas spent",`${metrics.gas.toFixed(4)} ETH`,"L1 + L2 fees","text-amber-300","bg-amber-400/10"],
-        ].map(([Icon,label,value,sub,color,bg])=><Card key={String(label)} className="group overflow-hidden p-4"><div className="flex items-start justify-between"><div><div className="text-xs text-slate-500">{String(label)}</div><div className="mt-2 text-2xl font-semibold tracking-tight">{String(value)}</div></div><div className={cn("rounded-xl p-2.5",bg,color)}><Icon className="size-5"/></div></div><div className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-600"><Activity className="size-3 text-emerald-400"/>{String(sub)}</div></Card>)}</section>
-        <section className="grid gap-5 xl:grid-cols-[1fr_1.35fr]"><Card className="p-5"><div className="mb-4 flex items-center gap-3"><div className="rounded-lg bg-blue-400/10 p-2"><Search className="size-4 text-blue-300"/></div><div><h2 className="text-sm font-semibold">Historical block analysis</h2><p className="text-xs text-slate-600">Query one block or an inclusive range</p></div></div><div className="grid grid-cols-2 gap-3"><label className="text-[10px] uppercase tracking-wider text-slate-600">From block<Input className="mt-1.5 font-mono" value={fromBlock} onChange={e=>setFromBlock(e.target.value)} inputMode="numeric"/></label><label className="text-[10px] uppercase tracking-wider text-slate-600">To block<Input className="mt-1.5 font-mono" value={toBlock} onChange={e=>setToBlock(e.target.value)} inputMode="numeric"/></label></div><Button className="mt-3 w-full" onClick={runAnalysis} disabled={analyzing}>{analyzing?<Activity className="size-4 animate-spin"/>:<Play className="size-4"/>}{analyzing?"Analyzing RPC data…":"Run forensic analysis"}</Button></Card><Card className="overflow-hidden"><div className="flex items-center justify-between border-b border-slate-800 px-5 py-4"><div><h2 className="text-sm font-semibold">Execution stream <span className="mr-1 text-slate-600">· تقارير التشغيل</span></h2><p className="mt-1 text-xs text-slate-600">Latest analyzed Base blocks</p></div><Badge className={streaming?"":"border-slate-700 bg-slate-800 text-slate-400"}>{streaming?"● LIVE":"PAUSED"}</Badge></div><div className="scrollbar max-h-44 overflow-y-auto">{[...reports].reverse().slice(0,6).map((r,i)=><div key={`${r.from_block}-${i}`} className="grid grid-cols-[1fr_auto_auto] items-center gap-5 border-b border-slate-800/60 px-5 py-3 text-xs last:border-0"><div><div className="font-mono text-slate-300">Block #{formatNumber(r.to_block)}</div><div className="mt-0.5 text-[10px] text-slate-600">{formatTimestamp(r.generated_at_unix)} UTC</div></div><div className="text-right"><div>{formatNumber(r.total_transactions_scanned)}</div><div className="text-[10px] text-slate-600">transactions</div></div><div className="min-w-16 text-right"><div className={r.transactions.length?"text-emerald-300":"text-slate-500"}>{r.transactions.length}</div><div className="text-[10px] text-slate-600">bots found</div></div></div>)}</div></Card></section>
-        <section className="grid gap-5 xl:grid-cols-[1.65fr_1fr]"><Card className="p-5"><div className="mb-3 flex items-center justify-between"><div><h2 className="text-sm font-semibold">MEV performance telemetry</h2><p className="mt-1 text-xs text-slate-600">Profit versus execution cost · last 12 hours</p></div><div className="flex gap-4 text-[10px] text-slate-500"><span className="flex items-center gap-1.5"><i className="size-2 rounded-full bg-emerald-400"/>Profit</span><span className="flex items-center gap-1.5"><i className="size-2 rounded-full bg-indigo-400"/>Gas</span></div></div><PerformanceChart/></Card><Card className="p-5"><div className="mb-2 flex items-center justify-between"><div><h2 className="text-sm font-semibold">Bot leaderboard</h2><p className="mt-1 text-xs text-slate-600">Estimated profit in ETH</p></div><CircleDollarSign className="size-5 text-indigo-300"/></div><LeaderChart bots={filtered}/></Card></section>
-        <Card className="overflow-hidden"><div className="flex flex-col gap-3 border-b border-slate-800 p-4 lg:flex-row lg:items-center"><div><h2 className="text-sm font-semibold">Identified bot registry</h2><p className="mt-1 text-xs text-slate-600">Detected addresses, classifications and performance</p></div><div className="relative lg:ml-auto"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-600"/><Input className="w-full pl-9 lg:w-72" placeholder="Search address or tx hash…" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="relative"><select value={sort} onChange={e=>setSort(e.target.value)} className="h-10 appearance-none rounded-lg border border-slate-700 bg-[#090d13] pl-3 pr-9 text-xs text-slate-300 outline-none"><option>Profit</option><option>Gas</option><option>Activity</option><option>Success</option></select><ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-slate-600"/></div><Button variant="outline" onClick={exportExcel}><Download className="size-4"/>Export XLSX</Button></div>
-          <div className="scrollbar overflow-x-auto"><table className="w-full min-w-[880px] text-left text-xs"><thead className="bg-black/20 text-[10px] uppercase tracking-[.12em] text-slate-600"><tr>{["Rank / Bot address","Classification","First seen","Transactions","Entity","Gas spent","Est. profit","Success"].map(h=><th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead><tbody>{filtered.map((bot,i)=><tr key={bot.address} onClick={()=>setSelected(bot)} className="cursor-pointer border-t border-slate-800/70 transition hover:bg-slate-800/25"><td className="px-4 py-3.5"><div className="flex items-center gap-3"><span className={cn("grid size-6 place-items-center rounded-md text-[10px] font-bold",i<3?"bg-amber-400/10 text-amber-300":"bg-slate-800 text-slate-500")}>#{i+1}</span><span className="font-mono text-slate-300">{shortHash(bot.address,10,6)}</span><a href={`https://basescan.org/address/${bot.address}`} onClick={e=>e.stopPropagation()} target="_blank"><ExternalLink className="size-3 text-slate-600 hover:text-emerald-300"/></a></div></td><td className="px-4"><Badge className={typeColors[bot.classification]??typeColors.MEV}>{bot.classification}</Badge></td><td className="px-4 font-mono text-slate-500">#{bot.first_seen.toLocaleString()}</td><td className="px-4 font-medium">{bot.total_tx_count.toLocaleString()}</td><td className="px-4"><span className="inline-flex items-center gap-1.5 text-slate-400">{bot.contract_type==="Contract"?<Blocks className="size-3.5"/>:<Users className="size-3.5"/>}{bot.contract_type}</span></td><td className="px-4 font-mono text-slate-400">{formatWei(bot.total_gas_wei)}</td><td className="px-4 font-mono font-medium text-emerald-300">+{formatWei(bot.estimated_profit_wei)}</td><td className="px-4"><div className="flex items-center gap-2"><div className="h-1 w-12 rounded-full bg-slate-800"><div className="h-full rounded-full bg-emerald-400" style={{width:`${bot.success_rate}%`}}/></div><span>{bot.success_rate.toFixed(1)}%</span></div></td></tr>)}</tbody></table></div><div className="flex items-center justify-between border-t border-slate-800 px-4 py-3 text-[11px] text-slate-600"><span>Showing {filtered.length} identified entities</span><span>Click a row for full intelligence profile</span></div></Card>
+const numberFormatter = new Intl.NumberFormat("en-US");
+const formatNumber = (value: number) => numberFormatter.format(value);
+const route = (items: string[]) =>
+  items.length ? items.map((item) => shortHash(item, 6, 4)).join(" → ") : "unknown";
+
+export function Dashboard() {
+  const {
+    reports,
+    setReports,
+    bots,
+    streaming,
+    setStreaming,
+    liveBlock,
+    refresh,
+    connectionError,
+    setConnectionError,
+  } = useLiveForensics();
+  const [tab, setTab] = useState<Tab>("discovery");
+  const [rpcOpen, setRpcOpen] = useState(false);
+  const [fromBlock, setFromBlock] = useState("48982560");
+  const [toBlock, setToBlock] = useState("48982759");
+  const [limit, setLimit] = useState("500");
+  const [mode, setMode] = useState<AnalysisMode>("logs-only");
+  const [query, setQuery] = useState("");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
+  const [reverseAddress, setReverseAddress] = useState("");
+  const [reverseLimit, setReverseLimit] = useState("500");
+  const [reverseFrom, setReverseFrom] = useState("48982560");
+  const [reverseTo, setReverseTo] = useState("48982759");
+  const [reverseRunning, setReverseRunning] = useState(false);
+  const [reverseReport, setReverseReport] =
+    useState<ReverseEngineeringReport | null>(null);
+  const reversePoll = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const transactions = useMemo(() => {
+    const unique = new Map<string, ArbitrageTx>();
+    for (const transaction of reports.flatMap((report) => report.transactions)) {
+      unique.set(transaction.tx_hash, transaction);
+    }
+    return [...unique.values()].sort(
+      (left, right) =>
+        right.arbitrage_score - left.arbitrage_score ||
+        left.block_number - right.block_number,
+    );
+  }, [reports]);
+
+  const filteredCandidates = useMemo(
+    () =>
+      bots.filter((bot) =>
+        (bot.executor ?? "unknown").toLowerCase().includes(query.toLowerCase()),
+      ),
+    [bots, query],
+  );
+
+  async function toggleStream() {
+    try {
+      const result = await api.stream(!streaming, mode);
+      setStreaming(result.running);
+    } catch (error) {
+      setConnectionError(
+        error instanceof Error ? error.message : "Unable to change stream state",
+      );
+    }
+  }
+
+  async function runDiscovery() {
+    setAnalyzing(true);
+    setAnalysisError("");
+    try {
+      const from = Number(fromBlock || liveBlock);
+      const to = Number(toBlock || from);
+      if (
+        !Number.isSafeInteger(from) ||
+        from <= 0 ||
+        !Number.isSafeInteger(to) ||
+        to < from
+      ) {
+        throw new Error("Enter a valid inclusive block range");
+      }
+      const report = await api.analyze({
+        from_block: from,
+        to_block: to,
+        analysis_mode: mode,
+        transaction_limit: Number(limit) || undefined,
+      });
+      setReports((current) => [...current, report]);
+      await refresh();
+    } catch (error) {
+      setAnalysisError(
+        error instanceof Error ? error.message : "Discovery request failed",
+      );
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  function analyzeBot(bot: Bot) {
+    if (!bot.executor) return;
+    setReverseAddress(bot.executor);
+    setReverseFrom(String(bot.first_seen || Number(fromBlock)));
+    setReverseTo(String(bot.last_seen || Number(toBlock)));
+    setTab("reverse");
+  }
+
+  async function pollReverse(address: string) {
+    try {
+      const result = await api.reverseEngineeringReport(address);
+      if ("running" in result) {
+        reversePoll.current = setTimeout(() => pollReverse(address), 1500);
+        return;
+      }
+      setReverseReport(result);
+      setReverseRunning(false);
+    } catch (error) {
+      setReverseRunning(false);
+      setAnalysisError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load reverse-engineering report",
+      );
+    }
+  }
+
+  async function startReverseEngineering() {
+    setAnalysisError("");
+    setReverseReport(null);
+    const from = Number(reverseFrom);
+    const to = Number(reverseTo);
+    if (!/^0x[0-9a-fA-F]{40}$/.test(reverseAddress)) {
+      setAnalysisError("Enter a valid executor address");
+      return;
+    }
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to < from) {
+      setAnalysisError("Enter a valid reverse-engineering block range");
+      return;
+    }
+    try {
+      setReverseRunning(true);
+      await api.startReverseEngineering({
+        executor: reverseAddress,
+        from_block: from,
+        to_block: to,
+        transaction_limit: Number(reverseLimit) || 500,
+        analysis_mode: mode,
+      });
+      await pollReverse(reverseAddress);
+    } catch (error) {
+      setReverseRunning(false);
+      setAnalysisError(
+        error instanceof Error
+          ? error.message
+          : "Unable to start reverse engineering",
+      );
+    }
+  }
+
+  async function stopReverseEngineering() {
+    if (reversePoll.current) clearTimeout(reversePoll.current);
+    await api.stopReverseEngineering();
+    setReverseRunning(false);
+  }
+
+  return (
+    <div className="grid-fade min-h-screen bg-[#07090d] text-left" dir="ltr">
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#07090d]/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-[70px] max-w-[1700px] items-center gap-3 px-4 sm:px-6">
+          <div className="grid size-9 place-items-center rounded-xl bg-emerald-400 text-black">
+            <ShieldCheck className="size-5" />
+          </div>
+          <div>
+            <h1 className="font-semibold">Base Forensic</h1>
+            <p className="text-[10px] uppercase tracking-[.18em] text-slate-600">
+              Discovery before strict verification
+            </p>
+          </div>
+          <Badge className="ml-2 hidden sm:inline-flex">
+            Schema {REPORT_SCHEMA_VERSION}
+          </Badge>
+          <div className="ml-auto flex items-center gap-2">
+            <Badge
+              className={
+                streaming ? "" : "border-slate-700 bg-slate-800 text-slate-400"
+              }
+            >
+              {streaming ? "● LIVE" : "PAUSED"}
+            </Badge>
+            <Button variant="outline" onClick={() => setRpcOpen(true)}>
+              <Settings className="size-4" />
+              RPC
+            </Button>
+            <Button variant="outline" onClick={toggleStream}>
+              {streaming ? (
+                <Square className="size-4" />
+              ) : (
+                <Play className="size-4" />
+              )}
+              {streaming ? "Stop stream" : "Start stream"}
+            </Button>
+          </div>
+        </div>
+        <nav className="mx-auto flex max-w-[1700px] gap-1 px-4 sm:px-6">
+          {(
+            [
+              ["discovery", "Discovery"],
+              ["candidates", "Bot Candidates"],
+              ["reverse", "Reverse Engineering"],
+            ] as [Tab, string][]
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              onClick={() => setTab(value)}
+              className={`border-b-2 px-4 py-3 text-sm transition ${
+                tab === value
+                  ? "border-emerald-400 text-emerald-300"
+                  : "border-transparent text-slate-500 hover:text-slate-300"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-[1700px] space-y-5 p-4 sm:p-6">
+        {(analysisError || connectionError) && (
+          <div
+            role="alert"
+            className="flex items-center justify-between rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          >
+            <span>{analysisError || connectionError}</span>
+            <button
+              onClick={() => {
+                setAnalysisError("");
+                setConnectionError("");
+              }}
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        )}
+
+        {tab === "discovery" && (
+          <Discovery
+            transactions={transactions}
+            fromBlock={fromBlock}
+            toBlock={toBlock}
+            limit={limit}
+            mode={mode}
+            analyzing={analyzing}
+            onFromBlock={setFromBlock}
+            onToBlock={setToBlock}
+            onLimit={setLimit}
+            onMode={setMode}
+            onRun={runDiscovery}
+          />
+        )}
+
+        {tab === "candidates" && (
+          <BotCandidates
+            bots={filteredCandidates}
+            query={query}
+            onQuery={setQuery}
+            onAnalyze={analyzeBot}
+          />
+        )}
+
+        {tab === "reverse" && (
+          <ReverseEngineering
+            address={reverseAddress}
+            limit={reverseLimit}
+            fromBlock={reverseFrom}
+            toBlock={reverseTo}
+            mode={mode}
+            running={reverseRunning}
+            report={reverseReport}
+            onAddress={setReverseAddress}
+            onLimit={setReverseLimit}
+            onFromBlock={setReverseFrom}
+            onToBlock={setReverseTo}
+            onMode={setMode}
+            onStart={startReverseEngineering}
+            onStop={stopReverseEngineering}
+          />
+        )}
+      </main>
+      <RpcModal open={rpcOpen} onOpenChange={setRpcOpen} />
+    </div>
+  );
+}
+
+function Discovery({
+  transactions,
+  fromBlock,
+  toBlock,
+  limit,
+  mode,
+  analyzing,
+  onFromBlock,
+  onToBlock,
+  onLimit,
+  onMode,
+  onRun,
+}: {
+  transactions: ArbitrageTx[];
+  fromBlock: string;
+  toBlock: string;
+  limit: string;
+  mode: AnalysisMode;
+  analyzing: boolean;
+  onFromBlock: (value: string) => void;
+  onToBlock: (value: string) => void;
+  onLimit: (value: string) => void;
+  onMode: (value: AnalysisMode) => void;
+  onRun: () => void;
+}) {
+  const counts = transactions.reduce(
+    (result, transaction) => {
+      result[transaction.discovery_classification] += 1;
+      return result;
+    },
+    {
+      likely_arbitrage: 0,
+      possible_arbitrage: 0,
+      unlikely_arbitrage: 0,
+      not_arbitrage: 0,
+    } satisfies Record<DiscoveryClassification, number>,
+  );
+  return (
+    <>
+      <Card className="p-5">
+        <div className="mb-4">
+          <h2 className="font-semibold">Discovery scan</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Unknown DEX, factory, trace, funding, or exact profit never rejects a
+            candidate by itself.
+          </p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+          <Field label="From block" value={fromBlock} onChange={onFromBlock} />
+          <Field label="To block" value={toBlock} onChange={onToBlock} />
+          <Field label="Transaction limit" value={limit} onChange={onLimit} />
+          <ModeField value={mode} onChange={onMode} />
+          <div className="flex items-end">
+            <Button className="w-full" onClick={onRun} disabled={analyzing}>
+              {analyzing ? (
+                <Activity className="size-4 animate-spin" />
+              ) : (
+                <Search className="size-4" />
+              )}
+              {analyzing ? "Scanning…" : "Run discovery"}
+            </Button>
+          </div>
+        </div>
+      </Card>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {[
+          ["Candidates", transactions.length],
+          ["Likely", counts.likely_arbitrage],
+          ["Possible", counts.possible_arbitrage],
+          ["Unlikely", counts.unlikely_arbitrage],
+          ["Not arbitrage", counts.not_arbitrage],
+        ].map(([label, value]) => (
+          <Card key={label} className="p-4">
+            <div className="text-2xl font-semibold">{formatNumber(Number(value))}</div>
+            <div className="mt-1 text-[11px] text-slate-600">{label}</div>
+          </Card>
+        ))}
+      </section>
+      <Card className="overflow-hidden">
+        <SectionHeader
+          title="Discovered transactions"
+          subtitle="Scores are explainable; strict evidence remains visible as confidence."
+          action={
+            <Button
+              variant="outline"
+              onClick={() => window.location.assign(api.exportZip())}
+            >
+              <Download className="size-4" />
+              Export discovery ZIP
+            </Button>
+          }
+        />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1500px] text-xs">
+            <thead>
+              <tr>
+                {[
+                  "Transaction",
+                  "Block",
+                  "Executor candidate",
+                  "Score",
+                  "Classification",
+                  "Hops",
+                  "Token path",
+                  "Pool path",
+                  "Estimated delta",
+                  "Detection reasons",
+                  "Evidence confidence",
+                ].map((label) => (
+                  <th key={label}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {transactions.map((transaction) => (
+                <tr key={transaction.tx_hash}>
+                  <td className="font-mono">
+                    <External
+                      href={`https://basescan.org/tx/${transaction.tx_hash}`}
+                      label={shortHash(transaction.tx_hash, 10, 6)}
+                    />
+                  </td>
+                  <td>#{formatNumber(transaction.block_number)}</td>
+                  <td className="font-mono">
+                    {transaction.actual_executor
+                      ? shortHash(transaction.actual_executor, 8, 6)
+                      : "unknown"}
+                  </td>
+                  <td>
+                    <Score value={transaction.arbitrage_score} />
+                  </td>
+                  <td>
+                    <Classification value={transaction.discovery_classification} />
+                  </td>
+                  <td>{transaction.hop_count}</td>
+                  <td className="font-mono text-[10px]">
+                    {route(transaction.token_path)}
+                  </td>
+                  <td className="font-mono text-[10px]">
+                    {route(transaction.pool_path)}
+                  </td>
+                  <td className="font-mono">
+                    {transaction.starting_token_delta_raw ?? "unknown"}
+                  </td>
+                  <td className="max-w-md">
+                    <details>
+                      <summary className="cursor-pointer text-emerald-300">
+                        {transaction.detection_reasons.length} signals
+                      </summary>
+                      <ul className="mt-2 space-y-1 text-[11px] text-slate-400">
+                        {transaction.detection_reasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  </td>
+                  <td>
+                    <Badge className="border-slate-700 bg-slate-800 text-slate-300">
+                      {transaction.evidence_status}
+                    </Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+function BotCandidates({
+  bots,
+  query,
+  onQuery,
+  onAnalyze,
+}: {
+  bots: Bot[];
+  query: string;
+  onQuery: (value: string) => void;
+  onAnalyze: (bot: Bot) => void;
+}) {
+  return (
+    <Card className="overflow-hidden">
+      <SectionHeader
+        title="Bot candidate leaderboard"
+        subtitle="Ranked for reverse-engineering value, not estimated profit alone."
+        action={
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-600" />
+            <Input
+              className="w-72 pl-9"
+              placeholder="Search executor…"
+              value={query}
+              onChange={(event) => onQuery(event.target.value)}
+            />
+          </div>
+        }
+      />
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[1300px] text-xs">
+          <thead>
+            <tr>
+              {[
+                "Address",
+                "Candidates",
+                "Likely",
+                "Possible",
+                "Average score",
+                "Repeated routes",
+                "Repeated selectors",
+                "Priority",
+                "Action",
+              ].map((label) => (
+                <th key={label}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {bots.map((bot, index) => (
+              <tr key={bot.executor ?? `unknown-${index}`}>
+                <td className="font-mono">
+                  {bot.executor ? (
+                    <External
+                      href={`https://basescan.org/address/${bot.executor}`}
+                      label={shortHash(bot.executor, 10, 6)}
+                    />
+                  ) : (
+                    "unknown"
+                  )}
+                </td>
+                <td>{bot.candidate_transaction_count}</td>
+                <td className="text-emerald-300">{bot.likely_arbitrage_count}</td>
+                <td className="text-indigo-300">{bot.possible_arbitrage_count}</td>
+                <td>
+                  <Score value={bot.average_arbitrage_score} />
+                </td>
+                <td>
+                  {bot.repeated_token_routes.length +
+                    bot.repeated_pool_routes.length || "—"}
+                </td>
+                <td>
+                  {bot.selector_frequencies
+                    .filter((item) => item.count > 1)
+                    .map((item) => `${item.value} ×${item.count}`)
+                    .join(", ") || "—"}
+                </td>
+                <td>
+                  <div className="flex items-center gap-2">
+                    <Score value={bot.reverse_engineering_priority_score} />
+                    <details>
+                      <summary className="cursor-pointer text-slate-500">
+                        why
+                      </summary>
+                      <ul className="absolute z-10 mt-2 max-w-sm rounded-xl border border-slate-700 bg-slate-950 p-3 text-[11px] shadow-2xl">
+                        {bot.priority_reasons.map((reason) => (
+                          <li key={reason} className="py-1">
+                            {reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </div>
+                </td>
+                <td>
+                  <Button
+                    disabled={!bot.executor}
+                    onClick={() => onAnalyze(bot)}
+                  >
+                    <BotIcon className="size-4" />
+                    Analyze Bot
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    </main><RpcModal open={rpcOpen} onOpenChange={setRpcOpen}/><BotModal bot={selected} onClose={()=>setSelected(null)}/></div>
+    </Card>
+  );
+}
+
+function ReverseEngineering({
+  address,
+  limit,
+  fromBlock,
+  toBlock,
+  mode,
+  running,
+  report,
+  onAddress,
+  onLimit,
+  onFromBlock,
+  onToBlock,
+  onMode,
+  onStart,
+  onStop,
+}: {
+  address: string;
+  limit: string;
+  fromBlock: string;
+  toBlock: string;
+  mode: AnalysisMode;
+  running: boolean;
+  report: ReverseEngineeringReport | null;
+  onAddress: (value: string) => void;
+  onLimit: (value: string) => void;
+  onFromBlock: (value: string) => void;
+  onToBlock: (value: string) => void;
+  onMode: (value: AnalysisMode) => void;
+  onStart: () => void;
+  onStop: () => void;
+}) {
+  return (
+    <>
+      <Card className="p-5">
+        <div className="mb-4">
+          <h2 className="font-semibold">Selected bot analysis</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Collect top-level and discovered executor transactions, preserve
+            unknown calldata, and inspect routes, funding, timing, and bytecode.
+          </p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+          <div className="xl:col-span-2">
+            <Field
+              label="Executor / address"
+              value={address}
+              onChange={onAddress}
+            />
+          </div>
+          <Field
+            label="Transaction limit"
+            value={limit}
+            onChange={onLimit}
+          />
+          <Field
+            label="From block"
+            value={fromBlock}
+            onChange={onFromBlock}
+          />
+          <Field label="To block" value={toBlock} onChange={onToBlock} />
+          <ModeField value={mode} onChange={onMode} />
+        </div>
+        <div className="mt-4 flex gap-2">
+          <Button onClick={onStart} disabled={running}>
+            {running ? (
+              <Activity className="size-4 animate-spin" />
+            ) : (
+              <Play className="size-4" />
+            )}
+            {running ? "Analyzing…" : "Start analysis"}
+          </Button>
+          <Button variant="outline" onClick={onStop} disabled={!running}>
+            <Square className="size-4" />
+            Stop
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!report}
+            onClick={() =>
+              report &&
+              window.location.assign(api.exportReverseEngineering(report.executor))
+            }
+          >
+            <Download className="size-4" />
+            Export ZIP
+          </Button>
+        </div>
+      </Card>
+      {report && (
+        <>
+          <section className="grid gap-3 md:grid-cols-4">
+            <Metric
+              label="Likely arbitrage bot"
+              value={report.conclusion.likely_arbitrage_bot ? "Yes" : "Not established"}
+            />
+            <Metric label="Confidence" value={report.conclusion.confidence} />
+            <Metric
+              label="Transactions"
+              value={String(report.transactions.length)}
+            />
+            <Metric
+              label="Runtime bytecode"
+              value={`${report.bytecode_analysis.runtime_bytecode_size} bytes`}
+            />
+          </section>
+          <div className="grid gap-5 xl:grid-cols-2">
+            <ReportList
+              title="Evidence supporting the conclusion"
+              items={report.conclusion.supporting_evidence}
+            />
+            <ReportList
+              title="Inferred execution logic"
+              items={report.conclusion.inferred_execution_logic}
+            />
+            <ReportList title="What remains unknown" items={report.conclusion.unknowns} />
+            <ReportList
+              title="Useful observations for Base Bot"
+              items={report.conclusion.useful_for_base_bot}
+            />
+            <ReportList
+              title="Must not be copied without verification"
+              items={report.conclusion.requires_further_verification}
+              warning
+            />
+            <Card className="p-5">
+              <h3 className="text-sm font-semibold">Funding and calldata</h3>
+              <p className="mt-3 text-sm text-slate-400">
+                {report.conclusion.funding_assessment}
+              </p>
+              <p className="mt-3 text-sm text-slate-400">
+                {report.conclusion.calldata_assessment}
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {report.selectors.map((selector) => (
+                  <Badge key={selector.selector}>
+                    {selector.selector} ×{selector.transaction_count} ·{" "}
+                    {selector.encoding}
+                  </Badge>
+                ))}
+              </div>
+            </Card>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-[10px] uppercase tracking-wider text-slate-600">
+      {label}
+      <Input
+        className="mt-1.5 font-mono"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+function ModeField({
+  value,
+  onChange,
+}: {
+  value: AnalysisMode;
+  onChange: (value: AnalysisMode) => void;
+}) {
+  return (
+    <label className="text-[10px] uppercase tracking-wider text-slate-600">
+      Analysis mode
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value as AnalysisMode)}
+        className="mt-1.5 h-10 w-full rounded-lg border border-slate-700 bg-[#090d13] px-3 text-xs text-slate-300"
+      >
+        <option value="logs-only">logs-only</option>
+        <option value="trace-verified">trace-enhanced</option>
+      </select>
+    </label>
+  );
+}
+
+function SectionHeader({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-4 border-b border-slate-800 p-4">
+      <div>
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="mt-1 text-xs text-slate-600">{subtitle}</p>
+      </div>
+      {action && <div className="ml-auto">{action}</div>}
+    </div>
+  );
+}
+
+function Score({ value }: { value: number }) {
+  const color =
+    value >= 70
+      ? "text-emerald-300"
+      : value >= 40
+        ? "text-indigo-300"
+        : value >= 20
+          ? "text-amber-300"
+          : "text-slate-500";
+  return <span className={`font-mono font-semibold ${color}`}>{value}/100</span>;
+}
+
+function Classification({ value }: { value: DiscoveryClassification }) {
+  const styles: Record<DiscoveryClassification, string> = {
+    likely_arbitrage: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    possible_arbitrage: "border-indigo-500/30 bg-indigo-500/10 text-indigo-300",
+    unlikely_arbitrage: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    not_arbitrage: "border-slate-700 bg-slate-800 text-slate-400",
+  };
+  return <Badge className={styles[value]}>{value}</Badge>;
+}
+
+function External({ href, label }: { href: string; label: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-slate-300 hover:text-emerald-300"
+    >
+      {label}
+      <ExternalLink className="size-3" />
+    </a>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <Card className="p-4">
+      <div className="text-xl font-semibold capitalize">{value}</div>
+      <div className="mt-1 text-[11px] text-slate-600">{label}</div>
+    </Card>
+  );
+}
+
+function ReportList({
+  title,
+  items,
+  warning = false,
+}: {
+  title: string;
+  items: string[];
+  warning?: boolean;
+}) {
+  return (
+    <Card className={`p-5 ${warning ? "border-amber-500/20" : ""}`}>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <ul className="mt-3 space-y-2 text-sm text-slate-400">
+        {items.map((item) => (
+          <li key={item} className="flex gap-2">
+            <span className={warning ? "text-amber-300" : "text-emerald-300"}>
+              •
+            </span>
+            {item}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
 }

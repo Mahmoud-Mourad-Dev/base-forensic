@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "entries": [
+    {
+      "factory": "0x420dd381b31aef6683db6b902084cb0ffece40da",
+      "dex_name": "Aerodrome Classic",
+      "relationship_method": "getPool(address,address,bool)",
+      "fee_model": "factory/pool configured; exact fee requires fee() verification",
+      "provenance": "https://github.com/aerodrome-finance/contracts/blob/main/deployments/base/PoolFactory.json"
+    },
+    {
+      "factory": "0x8909dc15e40173ff4699343b6eb8132c65e18ec6",
+      "dex_name": "Uniswap V2",
+      "relationship_method": "getPair(address,address)",
+      "fee_model": "Uniswap V2 compatible constant-product fee; exact fork configuration must be verified",
+      "provenance": "https://docs.uniswap.org/contracts/v2/reference/smart-contracts/factory"
+    }
+  ]
+}

@@ -1,6 +1,12 @@
 pub mod analyzer;
 pub mod calculator;
 pub mod fetcher;
+pub mod persistence;
+pub mod pool;
 pub mod reporter;
+pub mod reverse_engineering;
+pub mod scoring;
 pub mod service;
+pub mod summaries;
+pub mod trace;
 pub mod types;

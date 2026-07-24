@@ -1,12 +1,24 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy_network::{AnyNetwork, AnyRpcTransaction, AnyTransactionReceipt, TransactionResponse};
+use alloy_consensus::BlockHeader;
+use alloy_network::{
+    AnyNetwork, AnyRpcTransaction, AnyTransactionReceipt, BlockResponse, TransactionResponse,
+};
+use alloy_primitives::{Address, B256};
 use alloy_provider::{DynProvider, Provider};
 use alloy_rpc_types::{BlockId, BlockNumberOrTag};
 use anyhow::{Context, Result};
 use futures::{stream, StreamExt, TryStreamExt};
 use thiserror::Error;
-use tokio::{sync::Semaphore, task::JoinSet};
+use tokio::{
+    sync::{Mutex, Semaphore},
+    task::JoinSet,
+    time::{interval, Duration, Interval, MissedTickBehavior},
+};
+
+// حد QuickNode لهذه النقطة هو 15 طلبًا/ثانية. نترك هامشًا لطلبات فحص الشبكة
+// ورأس السلسلة التي قد يرسلها خادم API بالتزامن مع التحليل.
+const RPC_REQUESTS_PER_SECOND: u64 = 10;
 
 #[derive(Debug, Error)]
 pub enum FetchError {
@@ -19,6 +31,9 @@ pub enum FetchError {
 #[derive(Debug)]
 pub struct FetchedBlock {
     pub number: u64,
+    pub hash: B256,
+    pub timestamp: u64,
+    pub beneficiary: Address,
     pub transactions: Vec<AnyRpcTransaction>,
     pub receipts: HashMap<alloy_primitives::B256, AnyTransactionReceipt>,
 }
@@ -27,11 +42,34 @@ pub type BaseProvider = DynProvider<AnyNetwork>;
 
 /// يجلب كتلة كاملة، ثم يجلب إيصالاتها بالتوازي مع حد يمنع إغراق RPC.
 pub async fn fetch_block(provider: Arc<BaseProvider>, number: u64) -> Result<FetchedBlock> {
+    let limiter = new_rpc_limiter();
+    fetch_block_limited(provider, number, limiter).await
+}
+
+fn new_rpc_limiter() -> Arc<Mutex<Interval>> {
+    let mut timer = interval(Duration::from_millis(1_000 / RPC_REQUESTS_PER_SECOND));
+    timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    Arc::new(Mutex::new(timer))
+}
+
+async fn wait_for_rpc_slot(limiter: &Mutex<Interval>) {
+    limiter.lock().await.tick().await;
+}
+
+async fn fetch_block_limited(
+    provider: Arc<BaseProvider>,
+    number: u64,
+    limiter: Arc<Mutex<Interval>>,
+) -> Result<FetchedBlock> {
+    wait_for_rpc_slot(&limiter).await;
     let block = provider
         .get_block(BlockId::Number(BlockNumberOrTag::Number(number)))
         .full()
         .await?
         .ok_or(FetchError::BlockNotFound(number))?;
+    let hash = block.header().hash;
+    let timestamp = block.header().timestamp();
+    let beneficiary = block.header().beneficiary();
     let transactions = block
         .into_inner()
         .try_into_transactions()
@@ -40,7 +78,9 @@ pub async fn fetch_block(provider: Arc<BaseProvider>, number: u64) -> Result<Fet
     let receipts = stream::iter(transactions.iter().map(TransactionResponse::tx_hash))
         .map(|hash| {
             let provider = Arc::clone(&provider);
+            let limiter = Arc::clone(&limiter);
             async move {
+                wait_for_rpc_slot(&limiter).await;
                 let receipt = provider
                     .get_transaction_receipt(hash)
                     .await?
@@ -53,6 +93,9 @@ pub async fn fetch_block(provider: Arc<BaseProvider>, number: u64) -> Result<Fet
         .await?;
     Ok(FetchedBlock {
         number,
+        hash,
+        timestamp,
+        beneficiary,
         transactions,
         receipts,
     })
@@ -66,13 +109,15 @@ pub async fn fetch_range(
     workers: usize,
 ) -> Result<Vec<FetchedBlock>> {
     let permits = Arc::new(Semaphore::new(workers));
+    let limiter = new_rpc_limiter();
     let mut tasks = JoinSet::new();
     for number in from..=to {
         let permit = Arc::clone(&permits).acquire_owned().await?;
         let provider = Arc::clone(&provider);
+        let limiter = Arc::clone(&limiter);
         tasks.spawn(async move {
             let _permit = permit;
-            fetch_block(provider, number).await
+            fetch_block_limited(provider, number, limiter).await
         });
     }
     let mut blocks = Vec::with_capacity((to - from + 1) as usize);

@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 use tokio::time::sleep;
 use tracing::{info, warn};
 
-use base_forensic::{fetcher, reporter, service};
+use base_forensic::{fetcher, reporter, service, types::AnalysisMode};
 
 const BASE_WETH: &str = "0x4200000000000000000000000000000000000006";
 
@@ -16,7 +16,7 @@ const BASE_WETH: &str = "0x4200000000000000000000000000000000000006";
 #[command(
     name = "base-forensic",
     version,
-    about = "Base V2 atomic arbitrage forensics"
+    about = "Read-only Base forensic analyzer"
 )]
 struct Cli {
     #[arg(long, env = "BASE_RPC_URL", global = true)]
@@ -25,13 +25,14 @@ struct Cli {
     weth: String,
     #[arg(long, default_value = "reports", global = true)]
     reports_dir: PathBuf,
+    #[arg(long, default_value = "logs-only", value_parser = ["logs-only", "trace-verified"], global = true)]
+    analysis_mode: String,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// تحليل كتلة واحدة أو نطاق شامل.
     Analyze {
         #[arg(long)]
         block: u64,
@@ -40,7 +41,6 @@ enum Command {
         #[arg(long, default_value_t = 8)]
         workers: usize,
     },
-    /// متابعة رأس Base عبر polling متين يعمل مع HTTP RPC.
     Stream {
         #[arg(long)]
         from: Option<u64>,
@@ -61,8 +61,9 @@ async fn main() -> Result<()> {
     let rpc_url = cli
         .rpc_url
         .as_deref()
-        .context("يلزم تمرير --rpc-url أو ضبط BASE_RPC_URL")?;
+        .context("يلزم --rpc-url أو BASE_RPC_URL")?;
     let weth = Address::from_str(&cli.weth).context("عنوان --weth غير صالح")?;
+    let mode = parse_mode(&cli.analysis_mode);
     let provider = Arc::new(
         ProviderBuilder::new_with_network::<AnyNetwork>()
             .connect(rpc_url)
@@ -73,13 +74,13 @@ async fn main() -> Result<()> {
 
     match cli.command {
         Command::Analyze { block, to, workers } => {
-            anyhow::ensure!(workers > 0, "يجب أن تكون --workers أكبر من صفر");
             process_range(
                 provider,
                 block,
                 to.unwrap_or(block),
                 workers,
                 weth,
+                mode,
                 cli.reports_dir,
             )
             .await?;
@@ -89,7 +90,6 @@ async fn main() -> Result<()> {
             workers,
             poll_seconds,
         } => {
-            anyhow::ensure!(workers > 0, "يجب أن تكون --workers أكبر من صفر");
             let mut next = from.unwrap_or(provider.get_block_number().await?);
             loop {
                 let head = provider.get_block_number().await?;
@@ -100,6 +100,7 @@ async fn main() -> Result<()> {
                         head,
                         workers,
                         weth,
+                        mode,
                         cli.reports_dir.clone(),
                     )
                     .await?;
@@ -115,28 +116,53 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_range(
     provider: Arc<fetcher::BaseProvider>,
     from: u64,
     to: u64,
     workers: usize,
     weth: Address,
+    mode: AnalysisMode,
     reports_dir: PathBuf,
 ) -> Result<()> {
     anyhow::ensure!(from <= to, "بداية النطاق أكبر من نهايته");
-    info!(from, to, workers, "بدء جلب نطاق الكتل");
-    let analysis = service::analyze_range(provider, from, to, workers, weth).await?;
+    anyhow::ensure!(workers > 0, "يجب أن تكون --workers أكبر من صفر");
+    info!(from, to, workers, ?mode, "بدء تحليل نطاق الكتل");
+    let analysis = service::analyze_range_with_options(
+        provider,
+        from,
+        to,
+        service::AnalysisOptions {
+            workers,
+            weth,
+            mode,
+        },
+    )
+    .await?;
     if analysis.transactions.is_empty() {
-        warn!(from, to, "لم توجد مسارات مراجحة دورية مثبتة");
+        warn!(from, to, "لم توجد معاملات مرشحة؛ لم يُختلق أي تقرير ربح");
     }
     reporter::display(&analysis.transactions);
     let report = reporter::create_report(
         from,
         to,
         analysis.total_transactions_scanned,
+        analysis.chain_id,
+        mode,
+        analysis.trace_provider_capability,
         analysis.transactions,
+        analysis.errors,
     );
     let path = reporter::export(&report, &reports_dir).await?;
-    info!(path = %path.display(), "تم حفظ تقرير JSON");
+    info!(path = %path.display(), "تم حفظ تقرير JSON versioned");
     Ok(())
+}
+
+fn parse_mode(value: &str) -> AnalysisMode {
+    if value == "trace-verified" {
+        AnalysisMode::TraceVerified
+    } else {
+        AnalysisMode::LogsOnly
+    }
 }

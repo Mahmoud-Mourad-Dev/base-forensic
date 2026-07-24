@@ -8,3 +8,7 @@ button, input, select { font: inherit; }
 .panel { background: linear-gradient(145deg, rgba(16,21,29,.97), rgba(10,14,20,.97)); border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0,0,0,.18); }
 .grid-fade { background-image: linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px); background-size: 32px 32px; }
 .scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }.scrollbar::-webkit-scrollbar-thumb { background: #293342; border-radius: 99px; }
+table thead { background: rgba(0,0,0,.22); color: #667085; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+table th { padding: .8rem 1rem; text-align: left; font-weight: 500; white-space: nowrap; }
+table td { padding: .8rem 1rem; border-top: 1px solid rgba(32,41,54,.72); vertical-align: top; }
+table tbody tr:hover { background: rgba(30,41,59,.22); }

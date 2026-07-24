@@ -1,0 +1,120 @@
+{
+  "fixture_schema_version": "1.0.0",
+  "report_schema_version": "2.0.0",
+  "source": "Base public JSON-RPC https://mainnet.base.org",
+  "captured_at": "2026-07-22",
+  "transaction": {
+    "hash": "0x507df996018f46896b0c667f4b05f36ebc527a7812c1ae8445502f2fe93fde67",
+    "chain_id": 8453,
+    "block_number": 48936410,
+    "block_hash": "0xed0213042921d84b86f6311dea879a9d7357d85e06c0840a5eece11c32bcd5ba",
+    "block_timestamp": 1784662167,
+    "transaction_index": 21,
+    "from": "0x5115114525475047bae8c42aec29bfe2a227db22",
+    "to": "0x3753d19f51d2b767f1ec180fb61358d05997af9e",
+    "value_wei": "0",
+    "selector": "0x67d8fe79",
+    "calldata_size": 324,
+    "status": "success",
+    "gas_used": "857167",
+    "effective_gas_price_wei": "6000000",
+    "l2_execution_fee_wei": "5143002000000",
+    "l1_data_fee_wei": "2556209758"
+  },
+  "participants": {
+    "initiator": "0x5115114525475047bae8c42aec29bfe2a227db22",
+    "top_level_target": "0x3753d19f51d2b767f1ec180fb61358d05997af9e",
+    "log_visible_route_executor": "0xebd43e36e8d43ca3216d30f415a2b24ac9c95a53",
+    "executor_status": "inferred",
+    "flash_liquidity_provider": "0xd0b53d9277642d899df5c87a3966a349a798f224"
+  },
+  "weth_evidence": [
+    {
+      "log_index": 219,
+      "from": "0xd0b53d9277642d899df5c87a3966a349a798f224",
+      "to": "0xebd43e36e8d43ca3216d30f415a2b24ac9c95a53",
+      "amount_raw": "496698290731977536",
+      "role": "flash principal received"
+    },
+    {
+      "log_index": 230,
+      "from": "0x6c561b446416e1a00e8e93e221854d6ea4171372",
+      "to": "0xebd43e36e8d43ca3216d30f415a2b24ac9c95a53",
+      "amount_raw": "529736290558077797",
+      "role": "final swap output"
+    },
+    {
+      "log_index": 233,
+      "from": "0xebd43e36e8d43ca3216d30f415a2b24ac9c95a53",
+      "to": "0xd0b53d9277642d899df5c87a3966a349a798f224",
+      "amount_raw": "496946639877343525",
+      "role": "flash principal plus financing fee repaid"
+    },
+    {
+      "log_index": 235,
+      "from": "0xebd43e36e8d43ca3216d30f415a2b24ac9c95a53",
+      "to": "0x3753d19f51d2b767f1ec180fb61358d05997af9e",
+      "amount_raw": "32789650680734272",
+      "role": "remaining WETH paid to top-level target"
+    }
+  ],
+  "withdrawal_evidence": {
+    "log_index": 236,
+    "contract": "0x4200000000000000000000000000000000000006",
+    "event_topic": "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65",
+    "owner": "0x3753d19f51d2b767f1ec180fb61358d05997af9e",
+    "amount_raw": "32789650680734272"
+  },
+  "pool_evidence": [
+    {
+      "pool": "0xa5cebaa747a19c925d34f13ab07158aa7e5b9a71",
+      "event": "Uniswap V2 Swap",
+      "token0": "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "token1": "0x2ce1340f1d402ae75afeb55003d7491645db1857",
+      "factory": "0x8909dc15e40173ff4699343b6eb8132c65e18ec6",
+      "factory_relationship": "verified by getPair at block 48936410"
+    },
+    {
+      "pool": "0x1c42fd4756f7aaf11e26059bfb0696ed862ae40b",
+      "event": "Uniswap V2 Swap",
+      "token0": "0x2ce1340f1d402ae75afeb55003d7491645db1857",
+      "token1": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "factory": "0x8909dc15e40173ff4699343b6eb8132c65e18ec6",
+      "factory_relationship": "verified by getPair at block 48936410"
+    },
+    {
+      "pool": "0x3f0296bf652e19bca772ec3df08b32732f93014a",
+      "event": "V3-compatible Swap topic 0xc42079f9…",
+      "token0": "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "token1": "0x4200000000000000000000000000000000000006",
+      "factory": "0x5e7bb104d84c7cb9b682aac2f3d509f5f406809a",
+      "support_status": "unsupported by current V2 analyzer"
+    },
+    {
+      "pool": "0x6c561b446416e1a00e8e93e221854d6ea4171372",
+      "event": "V3-compatible Swap topic 0xc42079f9…",
+      "token0": "0x4200000000000000000000000000000000000006",
+      "token1": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "factory": "0x33128a8fc17869897dce68ed026d694621f6fdfd",
+      "support_status": "unsupported by current V2 analyzer"
+    }
+  ],
+  "financial_reconciliation": {
+    "flash_principal_raw": "496698290731977536",
+    "route_output_raw": "529736290558077797",
+    "gross_trade_gain_raw": "33037999826100261",
+    "financing_cost_raw": "248349145365989",
+    "payout_before_transaction_fees_raw": "32789650680734272",
+    "published_l1_l2_fees_raw": "5145558209758",
+    "logs_visible_net_after_published_fees_raw": "32784505122524514",
+    "verified_net_profit_raw": null,
+    "profit_confidence": "unverified",
+    "reason": "Both debug_traceTransaction and trace_transaction returned -32601 on the public RPC; native internal payments and builder payments cannot be excluded."
+  },
+  "claim_assessment": {
+    "claimed_eth": "approximately 32.78",
+    "actual_log_visible_payout_eth": "0.032789650680734272",
+    "logs_visible_net_after_published_fees_eth": "0.032784505122524514",
+    "verdict": "incorrect_by_factor_of_approximately_1000_and_not_trace_verified"
+  }
+}
